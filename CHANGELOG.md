@@ -6,6 +6,8 @@ All notable changes to EpiDSL are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-22
+
 ### Added
 
 - **Réseaux de contacts multi-couches (D47).** Un modèle peut désormais déclarer
