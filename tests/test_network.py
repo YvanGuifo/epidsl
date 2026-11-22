@@ -228,3 +228,47 @@ def test_network_barabasi_runs() -> None:
     cfg = SimulationConfig(t_end=20.0, n_points=11, seed=42)
     result = NetworkBackend().run(m, cfg)
     assert len(result.t) == 11
+
+
+# ---------------------------------------------------------------------------
+# D46 — CLI --method network
+# ---------------------------------------------------------------------------
+
+
+def test_cli_network_runs(tmp_path: "Path", capsys: "pytest.CaptureFixture[str]") -> None:
+    """epidsl run FILE --method network doit produire un CSV avec les bons compartiments."""
+    from pathlib import Path
+    from epidsl.cli import main
+
+    f = tmp_path / "sir.epidsl"
+    f.write_text(_SIR_WATTS, encoding="utf-8")
+    rc = main(["run", str(f), "--t-end", "5", "--method", "network", "--seed", "1"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    header = out.splitlines()[0]
+    assert "S" in header and "I" in header and "R" in header
+
+
+def test_cli_network_c10_error_on_ode_model(
+    tmp_path: "Path", capsys: "pytest.CaptureFixture[str]"
+) -> None:
+    """epidsl run FILE --method network doit rejeter un modèle sans sémantiques Network."""
+    from pathlib import Path
+    from epidsl.cli import main
+
+    src = """
+model SIR {
+    semantics: [ODE]
+    compartment S = 990, I = 10, R = 0
+    rate beta  = 0.3 [1/day]
+    rate gamma = 0.1 [1/day]
+    flow S -> I : beta * S * I / 1000
+    flow I -> R : gamma
+}
+"""
+    f = tmp_path / "sir_ode.epidsl"
+    f.write_text(src, encoding="utf-8")
+    rc = main(["run", str(f), "--t-end", "5", "--method", "network"])
+    assert rc != 0
+    err = capsys.readouterr().err
+    assert "C10" in err

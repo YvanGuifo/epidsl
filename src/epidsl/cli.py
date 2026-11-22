@@ -13,6 +13,7 @@ from typing import TextIO
 
 from epidsl.backends import Backend, BackendResult
 from epidsl.backends.gillespie import GillespieBackend
+from epidsl.backends.network import NetworkBackend
 from epidsl.backends.ode import ODEBackend
 from epidsl.backends.tau_leap import TauLeapBackend
 from epidsl.calibration import CalibrationResult, calibrate, read_observations
@@ -23,12 +24,13 @@ from epidsl.ir import EpiModel, Semantics, SimulationConfig
 from epidsl.parser import parse
 from epidsl.studio.server import make_server
 
-_METHODS = ("ode", "gillespie", "tau-leap")
+_METHODS = ("ode", "gillespie", "tau-leap", "network")
 
 _METHOD_SEMANTICS: dict[str, Semantics] = {
     "ode": Semantics.ODE,
     "gillespie": Semantics.GILLESPIE,
     "tau-leap": Semantics.TAU_LEAP,
+    "network": Semantics.NETWORK,
 }
 
 
@@ -39,6 +41,8 @@ def _backend(method: str, epsilon: float | None) -> Backend:
         return GillespieBackend()
     if method == "tau-leap":
         return TauLeapBackend() if epsilon is None else TauLeapBackend(epsilon=epsilon)
+    if method == "network":
+        return NetworkBackend()
     return ODEBackend()
 
 

@@ -173,3 +173,46 @@ def test_c10_tau_leap_error_when_not_declared() -> None:
     diag = check_semantics(_model(_ODE_ONLY), Semantics.TAU_LEAP)
     assert diag is not None
     assert diag.code == "C10"
+
+
+# ---------------------------------------------------------------------------
+# D46 — C10 pour le backend réseau
+# ---------------------------------------------------------------------------
+
+_NETWORK_SIR = """
+model SIR {
+    semantics: [Network]
+    compartment S = 90, I = 10, R = 0
+    rate beta  = 0.3 [1/day]
+    rate gamma = 0.1 [1/day]
+    network watts_strogatz(k=4, rewire=0.1)
+    flow S -> I : beta * contacts(I)
+    flow I -> R : gamma
+}
+"""
+
+
+def test_c10_network_no_error_when_declared() -> None:
+    diag = check_semantics(_model(_NETWORK_SIR, "SIR"), Semantics.NETWORK)
+    assert diag is None
+
+
+def test_c10_network_error_when_not_declared() -> None:
+    diag = check_semantics(_model(_ODE_ONLY), Semantics.NETWORK)
+    assert diag is not None
+    assert diag.code == "C10"
+    assert diag.severity is Severity.ERROR
+    assert "Network" in diag.message
+
+
+def test_c10_network_error_mentions_model_name() -> None:
+    diag = check_semantics(_model(_ODE_ONLY), Semantics.NETWORK)
+    assert diag is not None
+    assert "M" in diag.message
+
+
+def test_c10_ode_error_on_network_only_model() -> None:
+    diag = check_semantics(_model(_NETWORK_SIR, "SIR"), Semantics.ODE)
+    assert diag is not None
+    assert diag.code == "C10"
+    assert "Network" in diag.message

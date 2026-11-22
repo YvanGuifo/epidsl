@@ -8,6 +8,10 @@ All notable changes to EpiDSL are recorded here. The format follows
 
 ### Added
 
+- **`--method network` dans le CLI (D46).** `epidsl run FILE --method network` active
+  le backend réseau et applique la vérification C10 : le modèle doit déclarer
+  `semantics: [Network]`, sinon l'exécution s'arrête avec une erreur structurée.
+
 - **Extension VS Code / Devin Desktop.** Client LSP pour les éditeurs compatibles
   VS Code : diagnostics en temps réel, complétion et go-to-definition sur les
   fichiers `.epidsl`, via le serveur `epidsl server`. La commande du serveur est
