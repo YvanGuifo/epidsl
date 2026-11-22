@@ -1,0 +1,15 @@
+model SIR {
+    semantics: [Network]
+
+    compartment S = 490, I = 10, R = 0
+
+    rate beta_home = 0.2   [1/contact/day]
+    rate beta_work = 0.4   [1/contact/day]
+    rate gamma     = 0.1   [1/day]
+
+    network home: watts_strogatz(k=4, rewire=0.1)
+    network work: erdos_renyi(p=0.05)
+
+    flow S -> I : beta_home * contacts(I, home) + beta_work * contacts(I, work)
+    flow I -> R : gamma
+}

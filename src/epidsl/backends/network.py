@@ -42,6 +42,7 @@ from epidsl.ir import (
     EpiModel,
     Expr,
     Neg,
+    NetworkLayer,
     Num,
     Semantics,
     SimulationConfig,
@@ -56,23 +57,15 @@ _KNOWN_GENERATORS = frozenset({"erdos_renyi", "watts_strogatz", "barabasi_albert
 # ---------------------------------------------------------------------------
 
 
-def _build_graph(model: EpiModel, n: int, rng: np.random.Generator) -> nx.Graph:
-    decl = model.network
-    if decl is None:
-        raise ValueError("model has no network declaration")
+def _build_layer(decl: NetworkLayer, n: int, seed: int) -> nx.Graph:
     gen = decl.generator
     params = dict(decl.params)
-    seed = int(rng.integers(0, 2**31))
     if gen == "erdos_renyi":
-        p = float(params.get("p", 0.01))
-        return nx.erdos_renyi_graph(n, p, seed=seed)
+        return nx.erdos_renyi_graph(n, float(params.get("p", 0.01)), seed=seed)
     if gen == "watts_strogatz":
-        k = int(params.get("k", 6))
-        rewire = float(params.get("rewire", 0.1))
-        return nx.watts_strogatz_graph(n, k, rewire, seed=seed)
+        return nx.watts_strogatz_graph(n, int(params.get("k", 6)), float(params.get("rewire", 0.1)), seed=seed)
     if gen == "barabasi_albert":
-        m = int(params.get("m", 3))
-        return nx.barabasi_albert_graph(n, m, seed=seed)
+        return nx.barabasi_albert_graph(n, int(params.get("m", 3)), seed=seed)
     if gen == "complete":
         return nx.complete_graph(n)
     raise ValueError(f"unknown network generator '{gen}'")
@@ -92,6 +85,7 @@ def _eval_expr(
     contact_counts: Mapping[str, int],
     agent_attr_values: Mapping[str, str] | None = None,
     neighbor_attr_counts: Mapping[tuple[str, str, str], int] | None = None,
+    contact_counts_per_layer: Mapping[str | None, Mapping[str, int]] | None = None,
 ) -> float:
     """Recursively evaluate expr; contact_counts maps compartment name → neighbour count."""
 
@@ -105,6 +99,7 @@ def _eval_expr(
             contact_counts,
             agent_attr_values,
             neighbor_attr_counts,
+            contact_counts_per_layer,
         )
 
     match expr:
@@ -132,6 +127,10 @@ def _eval_expr(
             return _rec(left) ** _rec(right)  # type: ignore[no-any-return]
         case Call("contacts", (Sym(comp_name),)):
             return float(contact_counts.get(comp_name, 0))
+        case Call("contacts", (Sym(comp_name), Sym(layer_name))):
+            if contact_counts_per_layer is None:
+                return 0.0
+            return float(contact_counts_per_layer.get(layer_name, {}).get(comp_name, 0))
         case Call("attr", (Sym(attr_name), Sym(value_name))):
             if agent_attr_values is None:
                 return 0.0
@@ -158,7 +157,8 @@ def _eval_expr_vec(
     state_vec: NDArray[np.float64],
     t: float,
     agent_states: NDArray[np.int32],
-    adj: sp.csr_array,
+    adj_all: sp.csr_array,
+    adjs: dict[str | None, sp.csr_array],
     attr_index_arrays: dict[str, NDArray[np.int32]],
     attr_label_maps: dict[str, list[str]],
 ) -> NDArray[np.float64] | float:
@@ -167,9 +167,10 @@ def _eval_expr_vec(
     Returns an N-float array when the expression depends on per-agent state,
     or a Python float when it is a population-level constant.
 
-    contacts(X)              → adj @ (agent_states == idx_X)
-    attr(name, val)          → (attr_arrays[name] == idx_val)
-    neighbor_attr(X, nm, v)  → adj @ ((agent_states == idx_X) & (attr == idx_v))
+    contacts(X)         → adj_all @ (agent_states == idx_X)  (sum over all layers)
+    contacts(X, layer)  → adjs[layer] @ (agent_states == idx_X)
+    attr(name, val)     → (attr_arrays[name] == idx_val)
+    neighbor_attr(X, nm, v) → adj_all @ ((agent_states==X) & (attr==v))
     """
 
     def _rec(e: Expr) -> NDArray[np.float64] | float:
@@ -180,7 +181,8 @@ def _eval_expr_vec(
             state_vec,
             t,
             agent_states,
-            adj,
+            adj_all,
+            adjs,
             attr_index_arrays,
             attr_label_maps,
         )
@@ -213,7 +215,12 @@ def _eval_expr_vec(
         case Call("contacts", (Sym(comp_name),)):
             idx = compartment_index[comp_name]
             mask = (agent_states == idx).astype(np.float64)
-            result = adj @ mask
+            result = adj_all @ mask
+            return np.asarray(result).ravel()
+        case Call("contacts", (Sym(comp_name), Sym(layer_name))):
+            idx = compartment_index[comp_name]
+            mask = (agent_states == idx).astype(np.float64)
+            result = adjs[layer_name] @ mask
             return np.asarray(result).ravel()
         case Call("attr", (Sym(attr_name), Sym(value_name))):
             label_list = attr_label_maps.get(attr_name, [])
@@ -229,7 +236,7 @@ def _eval_expr_vec(
             idx_v = label_list.index(value_name)
             combined = (agent_states == idx_s) & (attr_index_arrays[attr_name] == idx_v)
             mask = combined.astype(np.float64)
-            result = adj @ mask
+            result = adj_all @ mask
             return np.asarray(result).ravel()
         case Call(func, args):
             _, impl = FUNCTIONS[func]
@@ -320,10 +327,28 @@ class NetworkBackend:
 
         N = int(sum(c.initial for c in model.compartments))
 
-        # Build contact graph + sparse adjacency matrix for vectorised ops
-        G = _build_graph(model, N, rng)
-        neighbours: list[list[int]] = [list(G.neighbors(u)) for u in range(N)]
-        adj: sp.csr_array = nx.to_scipy_sparse_array(G, format="csr", dtype=np.float64)
+        # Build per-layer graphs and adjacency matrices
+        adjs: dict[str | None, sp.csr_array] = {}
+        layer_neighbours: dict[str | None, list[list[int]]] = {}
+        for layer in model.networks:
+            seed_i = int(rng.integers(0, 2**31))
+            G_layer = _build_layer(layer, N, seed_i)
+            adjs[layer.name] = nx.to_scipy_sparse_array(G_layer, format="csr", dtype=np.float64)
+            layer_neighbours[layer.name] = [list(G_layer.neighbors(u)) for u in range(N)]
+
+        # Combined adjacency: sum over all layers (total contact pressure)
+        adj_all: sp.csr_array
+        if adjs:
+            adj_all = sum(adjs.values())  # type: ignore[assignment]
+        else:
+            adj_all = sp.csr_array((N, N), dtype=np.float64)
+
+        # Union of neighbours across all layers (for interact flows)
+        neighbours_sets: list[set[int]] = [set() for _ in range(N)]
+        for nbr_list_per_agent in layer_neighbours.values():
+            for u in range(N):
+                neighbours_sets[u].update(nbr_list_per_agent[u])
+        neighbours: list[list[int]] = [sorted(s) for s in neighbours_sets]
 
         # Assign initial states
         agent_states = np.empty(N, dtype=np.int32)
@@ -400,7 +425,8 @@ class NetworkBackend:
                     sv,
                     t,
                     agent_states,
-                    adj,
+                    adj_all,
+                    adjs,
                     attr_index_arrays,
                     attr_label_maps,
                 )
@@ -435,8 +461,8 @@ class NetworkBackend:
                 strict=False,
             )
             for i_idx, (fs, ns, _, _, i_expr) in enumerate(iflow_zip):
-                # Vectorised: count of ns-state neighbours for every agent
-                n_ns_vec = adj @ (agent_states == ns).astype(np.float64)
+                # Vectorised: count of ns-state neighbours across all layers
+                n_ns_vec = adj_all @ (agent_states == ns).astype(np.float64)
                 if isinstance(n_ns_vec, np.matrix):
                     n_ns_vec = np.asarray(n_ns_vec).ravel()
 
@@ -447,7 +473,8 @@ class NetworkBackend:
                     sv,
                     t,
                     agent_states,
-                    adj,
+                    adj_all,
+                    adjs,
                     attr_index_arrays,
                     attr_label_maps,
                 )

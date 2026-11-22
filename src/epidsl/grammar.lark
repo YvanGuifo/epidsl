@@ -16,7 +16,8 @@ rate: "rate" NAME "=" signed [UNIT]
 
 flow: "flow" [NAME] ARROW [NAME] ":" _expr
 
-network_decl: "network" NAME "(" [net_param ("," net_param)*] ")"
+network_decl: "network" NAME ":" NAME "(" [net_param ("," net_param)*] ")"  -> named_network
+            | "network" NAME "(" [net_param ("," net_param)*] ")"            -> unnamed_network
 net_param: NAME "=" signed
 
 attribute_decl: "attribute" NAME "~" "categorical" "(" attr_category ("," attr_category)* ")"

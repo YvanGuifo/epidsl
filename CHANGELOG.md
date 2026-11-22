@@ -8,6 +8,14 @@ All notable changes to EpiDSL are recorded here. The format follows
 
 ### Added
 
+- **Réseaux de contacts multi-couches (D47).** Un modèle peut désormais déclarer
+  plusieurs couches de réseau nommées : `network home: watts_strogatz(k=4, rewire=0.1)`
+  et `network work: erdos_renyi(p=0.05)`. La syntaxe sans nom reste prise en charge
+  pour la compatibilité ascendante. `contacts(I)` cumule toutes les couches ;
+  `contacts(I, home)` cible une couche spécifique. Nouvelle vérification **C-N3** :
+  une couche non déclarée dans `contacts(X, layer)` est une erreur. L'IR expose
+  `model.networks` (tuple) et `model.network` (propriété de compatibilité).
+
 - **`--method network` dans le CLI (D46).** `epidsl run FILE --method network` active
   le backend réseau et applique la vérification C10 : le modèle doit déclarer
   `semantics: [Network]`, sinon l'exécution s'arrête avec une erreur structurée.

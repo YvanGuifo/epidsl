@@ -16,6 +16,7 @@ C13  ill-defined noise distribution             error
 C14  negative reporting delay                   error
 C-N1 Network semantics without a network clause error
 C-N2 contacts() with wrong arity               error
+C-N3 contacts() references undeclared layer     error
 C-A1 attribute used without Network semantics   error
 C-A2 attr() with wrong arity                   error
 C-A3 attr() references undeclared attribute     error
@@ -132,13 +133,18 @@ def check(
     )
 
     def _attr_arg_syms(expr: Expr) -> frozenset[str]:
-        """Return names of Sym nodes that are direct arguments of attr() or neighbor_attr() calls."""
+        """Return Sym names exempt from C3: attr/neighbor_attr args, and 2nd arg of contacts()."""
         names: set[str] = set()
         for node in walk(expr):
-            if isinstance(node, Call) and node.func in ("attr", "neighbor_attr"):
-                for arg in node.args:
-                    if isinstance(arg, Sym):
-                        names.add(arg.name)
+            if isinstance(node, Call):
+                if node.func in ("attr", "neighbor_attr"):
+                    for arg in node.args:
+                        if isinstance(arg, Sym):
+                            names.add(arg.name)
+                elif node.func == "contacts" and len(node.args) == 2:
+                    # 2nd arg is a layer name, not a compartment/rate
+                    if isinstance(node.args[1], Sym):
+                        names.add(node.args[1].name)
         return frozenset(names)
 
     def check_expr(expr: Expr, in_observable: bool) -> None:
@@ -169,12 +175,32 @@ def check(
                                 node,
                             )
                 elif node.func == "contacts":
-                    if len(node.args) != 1:
+                    if len(node.args) not in (1, 2):
                         error(
                             "C-N2",
-                            f"contacts() takes exactly 1 argument (a compartment name), got {len(node.args)}",
+                            f"contacts() takes 1 or 2 arguments, got {len(node.args)}",
                             node,
                         )
+                    elif len(node.args) == 2:
+                        layer_arg = node.args[1]
+                        if not isinstance(layer_arg, Sym):
+                            error(
+                                "C-N2",
+                                "contacts() second argument must be a network layer name",
+                                node,
+                            )
+                        else:
+                            declared_layers = {
+                                layer.name
+                                for layer in model.networks
+                                if layer.name is not None
+                            }
+                            if layer_arg.name not in declared_layers:
+                                error(
+                                    "C-N3",
+                                    f"contacts() references undeclared network layer '{layer_arg.name}'",
+                                    node,
+                                )
                 elif node.func == "neighbor_attr":
                     if len(node.args) != 3:
                         error(
@@ -230,8 +256,8 @@ def check(
                         where = f"from {source} to {target}"
                     error("C12", f"no flow goes {where}", node)
 
-    # C-N1: Network semantics requires a network clause.
-    if Semantics.NETWORK in model.semantics and model.network is None:
+    # C-N1: Network semantics requires at least one network clause.
+    if Semantics.NETWORK in model.semantics and not model.networks:
         error("C-N1", "semantics [Network] requires a 'network' clause", model)
 
     for flow in model.flows:

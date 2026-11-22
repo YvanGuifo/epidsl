@@ -27,6 +27,7 @@ from epidsl.ir import (
     Migrate,
     Neg,
     NetworkDecl,
+    NetworkLayer,
     NoiseDistribution,
     Num,
     Observable,
@@ -138,8 +139,8 @@ class _ToIR(Transformer[Token, tuple[EpiModel | Composition, ...]]):
         observables: list[Observable] = []
         attributes: list[AttributeDecl] = []
         interact_flows: list[InteractFlow] = []
+        networks: list[NetworkLayer] = []
         semantics: tuple[Semantics, ...] | None = None
-        network: NetworkDecl | None = None
         for item in statements:
             if isinstance(item, list):
                 compartments.extend(item)
@@ -153,10 +154,8 @@ class _ToIR(Transformer[Token, tuple[EpiModel | Composition, ...]]):
                 attributes.append(item)
             elif isinstance(item, InteractFlow):
                 interact_flows.append(item)
-            elif isinstance(item, NetworkDecl):
-                if network is not None:
-                    raise EpiSyntaxError(f"model {name} declares network twice", **_at(name))
-                network = item
+            elif isinstance(item, NetworkLayer):
+                networks.append(item)
             elif semantics is not None:
                 raise EpiSyntaxError(f"model {name} declares semantics twice", **_at(name))
             else:
@@ -170,7 +169,7 @@ class _ToIR(Transformer[Token, tuple[EpiModel | Composition, ...]]):
             observables=tuple(observables),
             attributes=tuple(attributes),
             interact_flows=tuple(interact_flows),
-            network=network,
+            networks=tuple(networks),
             line=name.line or 0,
             column=name.column or 0,
         )
@@ -253,8 +252,23 @@ class _ToIR(Transformer[Token, tuple[EpiModel | Composition, ...]]):
     def attr_category(self, name: Token, value: float) -> tuple[str, float]:
         return (str(name), value)
 
-    def network_decl(self, generator: Token, *params: tuple[str, float] | None) -> NetworkDecl:
-        return NetworkDecl(str(generator), tuple(p for p in params if p is not None), line=generator.line or 0, column=generator.column or 0)
+    def named_network(self, layer_name: Token, generator: Token, *params: tuple[str, float] | None) -> NetworkLayer:
+        return NetworkLayer(
+            name=str(layer_name),
+            generator=str(generator),
+            params=tuple(p for p in params if p is not None),
+            line=layer_name.line or 0,
+            column=layer_name.column or 0,
+        )
+
+    def unnamed_network(self, generator: Token, *params: tuple[str, float] | None) -> NetworkLayer:
+        return NetworkLayer(
+            name=None,
+            generator=str(generator),
+            params=tuple(p for p in params if p is not None),
+            line=generator.line or 0,
+            column=generator.column or 0,
+        )
 
     def net_param(self, name: Token, value: float) -> tuple[str, float]:
         return (str(name), value)

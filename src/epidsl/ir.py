@@ -93,13 +93,23 @@ class AttributeDecl:
 
 
 @dataclass(frozen=True, slots=True)
-class NetworkDecl:
-    """Declaration of the contact network topology for the Network backend."""
+class NetworkLayer:
+    """One layer in a contact network.
 
+    ``name`` is None for the backward-compatible unnamed syntax
+    (``network generator(params)``), or a string for named layers
+    (``network <name>: generator(params)``).
+    """
+
+    name: str | None  # None for unnamed (backward-compat) syntax
     generator: str  # "erdos_renyi" | "watts_strogatz" | "barabasi_albert" | "complete"
     params: tuple[tuple[str, float], ...]  # named parameters, e.g. (("k", 6.0), ("rewire", 0.1))
     line: int = field(default=0, compare=False)
     column: int = field(default=0, compare=False)
+
+
+# Backward-compat alias
+NetworkDecl = NetworkLayer
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,9 +259,14 @@ class EpiModel:
     parts: tuple[tuple[str, tuple[str, ...]], ...] = ()
     attributes: tuple[AttributeDecl, ...] = ()
     interact_flows: tuple[InteractFlow, ...] = ()
-    network: NetworkDecl | None = None
+    networks: tuple[NetworkLayer, ...] = ()
     line: int = _pos()
     column: int = _pos()
+
+    @property
+    def network(self) -> NetworkLayer | None:
+        """First network layer, or None; kept for backward compatibility."""
+        return self.networks[0] if self.networks else None
 
 
 @dataclass(frozen=True, slots=True)
