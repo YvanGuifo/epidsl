@@ -14,6 +14,7 @@ import numpy as np
 
 from epidsl.backends import Backend, BackendResult
 from epidsl.backends.gillespie import GillespieBackend
+from epidsl.backends.network import NetworkBackend
 from epidsl.backends.ode import ODEBackend
 from epidsl.backends.tau_leap import TauLeapBackend
 from epidsl.calibration import calibrate as run_calibration
@@ -224,6 +225,8 @@ def _backend(payload: dict[str, Any]) -> tuple[str, Backend]:
         if epsilon is None:
             return method, TauLeapBackend()
         return method, TauLeapBackend(epsilon=_number(payload, "epsilon"))
+    if method == "network":
+        return method, NetworkBackend()
     raise _Refused(f"unknown method '{method}'")
 
 
@@ -250,8 +253,8 @@ def run(payload: dict[str, Any]) -> dict[str, Any]:
         if runs == 1:
             result = backend.run(model, config)
             return {"ok": True, "t": result.t.tolist(), "series": _series(result)}
-        if method == "ode":
-            raise _Refused("several runs need a stochastic method (gillespie or tau-leap)")
+        if method not in {"gillespie", "tau-leap", "network"}:
+            raise _Refused("several runs need a stochastic method (gillespie, tau-leap, or network)")
         ensemble = run_ensemble(backend, model, config, runs, workers=_workers(payload))
         mean, low, high = ensemble.mean(), ensemble.quantile(0.025), ensemble.quantile(0.975)
         compartments = {c.name for c in model.compartments}

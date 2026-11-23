@@ -22,6 +22,18 @@ AGE = (EXAMPLES / "sir_age_structured.epidsl").read_text()
 HOSPITAL = (EXAMPLES / "sir_hospital.epidsl").read_text()
 NETWORK = (EXAMPLES / "sir_network.epidsl").read_text()
 
+_SIR_NETWORK_SMALL = """\
+model SIR {
+    semantics: [Network]
+    compartment S = 15, I = 5, R = 0
+    rate beta  = 0.3 [1/contact/day]
+    rate gamma = 0.1 [1/day]
+    network watts_strogatz(k=4, rewire=0.1)
+    flow S -> I : beta * contacts(I)
+    flow I -> R : gamma
+}
+"""
+
 
 def expr_text(text: str) -> str:
     (m,) = parse(f"model _ {{ flow -> X : {text} }}")
@@ -191,6 +203,20 @@ def test_run_ensemble_returns_bands_and_observables() -> None:
     assert all(low <= mean <= high for low, mean, high in bands)
     assert cases["high"][-1] > cases["low"][-1]
     assert api.run({**payload, "method": "gillespie", "runs": 20, "seed": 1}) == result
+
+
+def test_run_network_backend_returns_series() -> None:
+    result = api.run(
+        {"source": _SIR_NETWORK_SMALL, "model": "SIR", "t_end": 10, "points": 5, "method": "network"}
+    )
+    assert result["ok"]
+    names = [s["name"] for s in result["series"]]
+    assert "S" in names and "I" in names and "R" in names
+
+
+def test_run_network_method_rejected_for_non_network_model() -> None:
+    result = api.run({"source": SIR, "model": "SIR", "t_end": 10, "points": 5, "method": "network"})
+    assert not result["ok"] and "Network" in result["error"]
 
 
 @pytest.mark.parametrize(

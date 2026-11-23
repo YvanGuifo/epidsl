@@ -215,7 +215,7 @@ function renderTabs() {
 
 function renderMethods() {
   const model = currentModel();
-  const declared = { ode: "ODE", gillespie: "Gillespie", "tau-leap": "TauLeap" };
+  const declared = { ode: "ODE", gillespie: "Gillespie", "tau-leap": "TauLeap", network: "Network" };
   for (const button of $("methods").children) {
     const method = button.dataset.method;
     const allowed = !!model && model.semantics.includes(declared[method]);
@@ -223,7 +223,7 @@ function renderMethods() {
     button.title = allowed ? "" : `This model does not list ${declared[method]} in its semantics`;
     button.setAttribute("aria-pressed", String(method === state.method));
   }
-  $("runs").disabled = state.method === "ode";
+  $("runs").disabled = state.method === "ode" || state.method === "network";
 }
 
 /* ---------- the product grid ---------- */

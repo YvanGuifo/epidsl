@@ -6,6 +6,17 @@ All notable changes to EpiDSL are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Backend Network dans epidsl studio (D48).** Le panneau Simulation expose un
+  quatrième bouton « Network » à côté de ODE / Gillespie / Tau-leap. Il est activé
+  uniquement pour les modèles déclarant `semantics: [Network]`, désactivé sinon.
+  `POST /api/run` avec `method=network` exécute le `NetworkBackend` et renvoie les
+  séries de compartiments habituelles. L'auto-run (qui lance ODE à chaque édition)
+  ne se déclenche pas pour Network, trop lent pour s'exécuter en continu. Le champ
+  Runs est également désactivé en mode Network. 2 nouveaux tests dans
+  `tests/test_studio.py`.
+
 ## [0.3.0] - 2026-11-22
 
 ### Added
