@@ -314,6 +314,23 @@ code { font-family: var(--mono); font-size: 12px; }
 }
 .controls input:disabled { opacity: 0.45; }
 .controls .btn.primary { margin-left: auto; }
+.params-panel:empty { display: none; }
+.params-panel { margin-bottom: 8px; }
+.params-grid { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.param-row { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.param-name { font: 12px var(--mono); color: var(--ink); }
+.param-row input[type="number"] {
+  width: 72px;
+  font: 12px var(--mono);
+  color: var(--ink);
+  background: var(--pane);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.param-row input.overridden { border-color: var(--p0); color: var(--p0); }
+.param-reset { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 13px; padding: 0 2px; line-height: 1; }
+.param-reset:hover { color: var(--p0); }
 .chart { flex: 1; min-height: 170px; position: relative; }
 .chart svg { display: block; width: 100%; height: 100%; }
 .chart text { font: 11px var(--sans); fill: var(--muted); }

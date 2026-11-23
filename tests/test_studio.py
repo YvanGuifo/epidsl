@@ -180,6 +180,17 @@ def test_diagnostics_and_errors_are_reported() -> None:
 
 # --- running and calibrating -----------------------------------------------------------
 
+_SIR_FOR_OVERRIDES = """\
+model SIR {
+    semantics: [ODE]
+    compartment S = 990, I = 10, R = 0
+    rate beta  = 0.3
+    rate gamma = 0.1
+    flow S -> I : beta * S * I / 1000
+    flow I -> R : gamma * I
+}
+"""
+
 
 def test_run_returns_series() -> None:
     result = api.run({"source": SIR, "model": "SIR", "t_end": 100, "points": 11})
@@ -203,6 +214,25 @@ def test_run_ensemble_returns_bands_and_observables() -> None:
     assert all(low <= mean <= high for low, mean, high in bands)
     assert cases["high"][-1] > cases["low"][-1]
     assert api.run({**payload, "method": "gillespie", "runs": 20, "seed": 1}) == result
+
+
+def test_run_with_overrides_changes_result() -> None:
+    base = {"source": _SIR_FOR_OVERRIDES, "model": "SIR", "t_end": 100, "points": 11}
+    result_default = api.run(base)
+    result_slow = api.run({**base, "overrides": {"beta": 0.01}})
+    assert result_default["ok"] and result_slow["ok"]
+    # beta=0.01 → epidemic barely spreads → R[-1] much smaller
+    r_default = next(s for s in result_default["series"] if s["name"] == "R")["mean"][-1]
+    r_slow = next(s for s in result_slow["series"] if s["name"] == "R")["mean"][-1]
+    assert r_slow < r_default / 2
+
+
+def test_run_overrides_unknown_constant_is_refused() -> None:
+    result = api.run({
+        "source": _SIR_FOR_OVERRIDES, "model": "SIR", "t_end": 10, "points": 5,
+        "overrides": {"nonexistent": 1.0},
+    })
+    assert not result["ok"] and "nonexistent" in result["error"]
 
 
 def test_run_network_backend_returns_series() -> None:

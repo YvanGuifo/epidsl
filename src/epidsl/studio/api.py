@@ -238,10 +238,23 @@ def _series(result: BackendResult) -> list[dict[str, Any]]:
     ]
 
 
+def _apply_overrides(model: EpiModel, payload: dict[str, Any]) -> EpiModel:
+    overrides = payload.get("overrides")
+    if not overrides:
+        return model
+    if not isinstance(overrides, dict):
+        raise _Refused("overrides must be an object")
+    known = {k.name for k in model.constants}
+    for name in overrides:
+        if name not in known:
+            raise _Refused(f"override '{name}' does not match any constant in '{model.name}'")
+    return with_constants(model, {k: float(v) for k, v in overrides.items()})
+
+
 def run(payload: dict[str, Any]) -> dict[str, Any]:
     """Simulate a model; with ``runs`` above 1, return the mean and a 95% band."""
     try:
-        model = _model(payload)
+        model = _apply_overrides(_model(payload), payload)
         method, backend = _backend(payload)
         t_end = _number(payload, "t_end")
         if t_end <= 0:

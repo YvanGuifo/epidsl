@@ -8,6 +8,14 @@ All notable changes to EpiDSL are recorded here. The format follows
 
 ### Added
 
+- **Paramètres éditables dans epidsl studio (D49).** Le panneau Simulation affiche
+  désormais tous les `rate` et `parameter` du modèle actif sous forme de champs
+  numériques éditables. Modifier une valeur surcharge le paramètre pour la prochaine
+  exécution sans toucher à la source ; les champs surchargés apparaissent en couleur
+  d'accent avec un bouton ↺ pour revenir à la valeur déclarée. L'API accepte un objet
+  `overrides` dans `POST /api/run` ; un nom inconnu est refusé avec une erreur claire.
+  2 nouveaux tests ; 3 sabotages validés ; 618 tests verts.
+
 - **Backend Network dans epidsl studio (D48).** Le panneau Simulation expose un
   quatrième bouton « Network » à côté de ODE / Gillespie / Tau-leap. Il est activé
   uniquement pour les modèles déclarant `semantics: [Network]`, désactivé sinon.

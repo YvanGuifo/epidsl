@@ -18,6 +18,7 @@ const state = {
   stale: false,
   selectedLine: null,
   runToken: 0,
+  overrides: {},
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -127,9 +128,11 @@ async function analyze() {
   renderGutter();
   renderStatus();
   renderDiagnostics();
+  state.overrides = {};
   renderTabs();
   renderModel();
   renderMethods();
+  renderParams();
   if (state.result) {
     state.stale = true;
     drawChart();
@@ -198,11 +201,13 @@ function renderTabs() {
           state.modelName = model.name;
           state.result = null;
           state.data = null;
+          state.overrides = {};
           state.hidden.clear();
           state.shown.clear();
           renderTabs();
           renderModel();
           renderMethods();
+          renderParams();
           drawChart();
           $("posterior").replaceChildren();
           $("calmsg").textContent = "";
@@ -224,6 +229,51 @@ function renderMethods() {
     button.setAttribute("aria-pressed", String(method === state.method));
   }
   $("runs").disabled = state.method === "ode" || state.method === "network";
+}
+
+/* ---------- editable parameters ---------- */
+
+function renderParams() {
+  const panel = $("params");
+  const model = currentModel();
+  if (!model || !model.constants.length) { panel.replaceChildren(); return; }
+  panel.replaceChildren(
+    el("div", { class: "params-grid" },
+      model.constants.map((k) => {
+        const id = `param-${k.name}`;
+        const override = state.overrides[k.name];
+        const display = override !== undefined ? override : k.value;
+        const inp = el("input", {
+          type: "number", id, step: "any", value: String(display),
+          class: override !== undefined ? "overridden" : "",
+          title: k.unit ? `[${k.unit}]` : "",
+        });
+        inp.addEventListener("change", () => {
+          const v = parseFloat(inp.value);
+          if (!isFinite(v)) return;
+          if (v === k.value) { delete state.overrides[k.name]; inp.className = ""; }
+          else { state.overrides[k.name] = v; inp.className = "overridden"; }
+          autoRun();
+        });
+        return el("label", { class: "param-row", title: k.unit ? `[${k.unit}]` : "" }, [
+          el("span", { class: "param-name", text: k.name }),
+          inp,
+          el("button", {
+            type: "button", class: "param-reset", title: `Reset to ${k.value}`,
+            style: override !== undefined ? "" : "visibility:hidden",
+            text: "↺",
+            onclick: () => {
+              delete state.overrides[k.name];
+              inp.value = String(k.value);
+              inp.className = "";
+              inp.nextSibling.style.visibility = "hidden";
+              autoRun();
+            },
+          }),
+        ]);
+      })
+    )
+  );
 }
 
 /* ---------- the product grid ---------- */
@@ -473,6 +523,7 @@ function runPayload() {
     if ($("seed").value !== "") payload.seed = Number($("seed").value);
   }
   payload.workers = Number($("workers").value);
+  if (Object.keys(state.overrides).length) payload.overrides = { ...state.overrides };
   return payload;
 }
 
