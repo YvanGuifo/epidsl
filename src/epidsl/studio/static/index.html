@@ -60,6 +60,15 @@
       <button id="run" class="btn primary" type="button" title="Run (Ctrl+Enter)">Run</button>
     </div>
     <div id="params" class="params-panel" aria-label="Parameters"></div>
+    <div id="viz-types" class="seg viz-seg" role="group" aria-label="Visualization type">
+      <button type="button" data-viz="trajectoires" aria-pressed="true">Trajectoires</button>
+      <button type="button" data-viz="portrait" aria-pressed="false">Phase portrait</button>
+      <button type="button" data-viz="distribution" aria-pressed="false">Distribution</button>
+    </div>
+    <div id="viz-axes" class="viz-axes" hidden>
+      <label>X <select id="viz-x"></select></label>
+      <label>Y <select id="viz-y"></select></label>
+    </div>
     <div id="chart" class="chart"></div>
     <div id="readout" class="readout"></div>
     <div id="series" class="chips"></div>

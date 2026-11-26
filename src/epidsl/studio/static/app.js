@@ -19,6 +19,9 @@ const state = {
   selectedLine: null,
   runToken: 0,
   overrides: {},
+  viz: "trajectoires",
+  vizX: null,
+  vizY: null,
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -204,6 +207,9 @@ function renderTabs() {
           state.overrides = {};
           state.hidden.clear();
           state.shown.clear();
+          state.viz = "trajectoires";
+          state.vizX = null;
+          state.vizY = null;
           renderTabs();
           renderModel();
           renderMethods();
@@ -587,17 +593,58 @@ function ticks(low, high, count) {
   return out;
 }
 
-function drawChart() {
-  const host = $("chart");
-  const chips = $("series");
-  host.replaceChildren();
-  chips.replaceChildren();
-  $("readout").textContent = "";
-  const result = state.result;
-  if (!result) {
-    host.append(el("div", { class: "empty", text: "Run the model to see its trajectories." }));
-    return;
+/* ---------- visualization type selector ---------- */
+
+function populateAxisSelectors() {
+  const names = state.result.series.map((s) => s.name);
+  for (const sel of [$("viz-x"), $("viz-y")]) {
+    const prev = sel.value;
+    sel.replaceChildren();
+    for (const name of names) sel.append(el("option", { value: name, text: name }));
+    if (names.includes(prev)) sel.value = prev;
   }
+  if (!names.includes($("viz-x").value)) $("viz-x").value = names[0] || "";
+  if (!names.includes($("viz-y").value) || $("viz-y").value === $("viz-x").value) {
+    $("viz-y").value = names.find((n) => n !== $("viz-x").value) || names[0] || "";
+  }
+  state.vizX = $("viz-x").value;
+  state.vizY = $("viz-y").value;
+}
+
+function renderVizTypes() {
+  const hasResult = !!state.result;
+  for (const btn of $("viz-types").children) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.viz === state.viz));
+    btn.disabled = !hasResult && btn.dataset.viz !== "trajectoires";
+  }
+  const showAxes = hasResult && state.viz === "portrait";
+  $("viz-axes").hidden = !showAxes;
+  if (showAxes) populateAxisSelectors();
+}
+
+/* ---------- chart drawing ---------- */
+
+function seriesChips(colors) {
+  const chips = $("series");
+  chips.replaceChildren();
+  for (const s of state.result.series) {
+    const on = visible(s);
+    chips.append(
+      el("button", { type: "button", class: s.kind === "observable" ? "obs" : "", "aria-pressed": String(on), title: s.kind,
+        onclick: () => {
+          if (on) { state.shown.delete(s.name); state.hidden.add(s.name); }
+          else { state.hidden.delete(s.name); state.shown.add(s.name); }
+          drawChart();
+        }
+      },
+      [el("i", { style: `background: ${colors.get(s.name)}; border-color: ${colors.get(s.name)}` }), s.name]),
+    );
+  }
+}
+
+function drawTrajectoires() {
+  const host = $("chart");
+  const result = state.result;
   const width = Math.max(260, host.clientWidth);
   const height = Math.max(170, host.clientHeight);
   const m = { left: 52, right: 12, top: 8, bottom: 24 };
@@ -657,24 +704,128 @@ function drawChart() {
     $("readout").textContent = "";
   });
   host.append(root);
+  seriesChips(colors);
+}
 
-  for (const s of result.series) {
-    const on = visible(s);
-    chips.append(
-      el("button", { type: "button", class: s.kind === "observable" ? "obs" : "", "aria-pressed": String(on), title: s.kind,
-        onclick: () => {
-          if (on) {
-            state.shown.delete(s.name);
-            state.hidden.add(s.name);
-          } else {
-            state.hidden.delete(s.name);
-            state.shown.add(s.name);
-          }
-          drawChart();
-        } },
-        [el("i", { style: `background: ${colors.get(s.name)}; border-color: ${colors.get(s.name)}` }), s.name]),
-    );
+function drawPhasePortrait() {
+  const host = $("chart");
+  const result = state.result;
+  const xName = state.vizX;
+  const yName = state.vizY;
+  const xSeries = result.series.find((s) => s.name === xName);
+  const ySeries = result.series.find((s) => s.name === yName);
+
+  if (!xSeries || !ySeries || xName === yName) {
+    host.append(el("div", { class: "empty", text: "Sélectionnez deux séries distinctes pour le portrait." }));
+    return;
   }
+
+  const width = Math.max(260, host.clientWidth);
+  const height = Math.max(170, host.clientHeight);
+  const m = { left: 52, right: 20, top: 10, bottom: 36 };
+
+  const xs = xSeries.mean;
+  const ys = ySeries.mean;
+  const xM_ = ticks(0, Math.max(...xs, 1) * 1.05, 4);
+  const yM_ = ticks(0, Math.max(...ys, 1) * 1.05, 4);
+  const xM = xM_[xM_.length - 1];
+  const yM = yM_[yM_.length - 1];
+
+  const px = (v) => m.left + (v / (xM || 1)) * (width - m.left - m.right);
+  const py = (v) => height - m.bottom - (v / (yM || 1)) * (height - m.top - m.bottom);
+
+  const colorX = SERIES_COLORS[result.series.findIndex((s) => s.name === xName) % SERIES_COLORS.length];
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", class: state.stale ? "stale" : "" });
+  root.append(svg("title", { text: `Portrait de phase : ${xName} vs ${yName}` }));
+
+  for (const v of yM_) {
+    root.append(svg("line", { class: "gridline", x1: m.left, x2: width - m.right, y1: py(v), y2: py(v) }));
+    root.append(svg("text", { x: m.left - 8, y: py(v), "text-anchor": "end", "dominant-baseline": "central", text: fmt(v) }));
+  }
+  for (const v of xM_) {
+    root.append(svg("text", { x: px(v), y: height - m.bottom + 14, "text-anchor": "middle", text: fmt(v) }));
+  }
+
+  const midX = (m.left + width - m.right) / 2;
+  const midY = (m.top + height - m.bottom) / 2;
+  root.append(svg("text", { x: midX, y: height - 2, "text-anchor": "middle", class: "axis", text: xName }));
+  root.append(svg("text", { x: 10, y: midY, "text-anchor": "middle", "dominant-baseline": "central", class: "axis", transform: `rotate(-90, 10, ${midY})`, text: yName }));
+
+  const path = xs.map((x, i) => `${i ? "L" : "M"}${px(x).toFixed(1)} ${py(ys[i]).toFixed(1)}`).join("");
+  root.append(svg("path", { d: path, fill: "none", stroke: colorX, "stroke-width": 2, "stroke-linejoin": "round" }));
+  root.append(svg("circle", { cx: px(xs[0]), cy: py(ys[0]), r: 4, fill: "var(--pane)", stroke: colorX, "stroke-width": 1.8 }));
+  root.append(svg("circle", { cx: px(xs[xs.length - 1]), cy: py(ys[ys.length - 1]), r: 4, fill: colorX }));
+
+  host.append(root);
+}
+
+function drawDistribution() {
+  const host = $("chart");
+  const result = state.result;
+  const shown = result.series.filter(visible);
+
+  if (!shown.length) {
+    host.append(el("div", { class: "empty", text: "Aucune série sélectionnée." }));
+    return;
+  }
+
+  const width = Math.max(260, host.clientWidth);
+  const height = Math.max(170, host.clientHeight);
+  const m = { left: 52, right: 12, top: 20, bottom: 28 };
+  const colors = new Map(result.series.map((s, i) => [s.name, SERIES_COLORS[i % SERIES_COLORS.length]]));
+
+  const highs = shown.map((s) => (s.high ? s.high[s.high.length - 1] : s.mean[s.mean.length - 1]));
+  const yM_ = ticks(0, Math.max(...highs, 1) * 1.1, 4);
+  const yM = yM_[yM_.length - 1];
+  const n = shown.length;
+  const availW = width - m.left - m.right;
+  const barW = Math.min(60, Math.max(14, (availW / n) * 0.6));
+  const slotW = availW / n;
+  const py = (v) => height - m.bottom - (v / (yM || 1)) * (height - m.top - m.bottom);
+
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img" });
+  root.append(svg("title", { text: "État final" }));
+
+  for (const v of yM_) {
+    root.append(svg("line", { class: "gridline", x1: m.left, x2: width - m.right, y1: py(v), y2: py(v) }));
+    root.append(svg("text", { x: m.left - 8, y: py(v), "text-anchor": "end", "dominant-baseline": "central", text: fmt(v) }));
+  }
+
+  shown.forEach((s, i) => {
+    const cx = m.left + slotW * (i + 0.5);
+    const finalMean = s.mean[s.mean.length - 1];
+    const color = colors.get(s.name);
+    const barTop = py(finalMean);
+    const barBottom = py(0);
+    root.append(svg("rect", { x: cx - barW / 2, y: barTop, width: barW, height: Math.max(0, barBottom - barTop), fill: color, opacity: 0.85 }));
+    if (s.low && s.high) {
+      const lo = s.low[s.low.length - 1];
+      const hi = s.high[s.high.length - 1];
+      const capW = barW * 0.4;
+      root.append(svg("line", { x1: cx, x2: cx, y1: py(hi), y2: py(lo), stroke: "var(--ink)", "stroke-width": 1.5 }));
+      root.append(svg("line", { x1: cx - capW, x2: cx + capW, y1: py(hi), y2: py(hi), stroke: "var(--ink)", "stroke-width": 1.5 }));
+      root.append(svg("line", { x1: cx - capW, x2: cx + capW, y1: py(lo), y2: py(lo), stroke: "var(--ink)", "stroke-width": 1.5 }));
+    }
+    root.append(svg("text", { x: cx, y: barTop - 5, "text-anchor": "middle", style: "font-size: 10px", fill: "var(--muted)", text: fmt(finalMean) }));
+    root.append(svg("text", { x: cx, y: height - m.bottom + 14, "text-anchor": "middle", class: "axis", text: s.name }));
+  });
+
+  host.append(root);
+  seriesChips(colors);
+}
+
+function drawChart() {
+  $("chart").replaceChildren();
+  $("series").replaceChildren();
+  $("readout").textContent = "";
+  renderVizTypes();
+  if (!state.result) {
+    $("chart").append(el("div", { class: "empty", text: "Run the model to see its trajectories." }));
+    return;
+  }
+  if (state.viz === "portrait") drawPhasePortrait();
+  else if (state.viz === "distribution") drawDistribution();
+  else drawTrajectoires();
 }
 
 /* ---------- calibration ---------- */
@@ -794,6 +945,20 @@ async function start() {
     });
   }
   $("run").addEventListener("click", run);
+  for (const button of $("viz-types").children) {
+    button.addEventListener("click", () => {
+      state.viz = button.dataset.viz;
+      drawChart();
+    });
+  }
+  $("viz-x").addEventListener("change", () => {
+    state.vizX = $("viz-x").value;
+    drawChart();
+  });
+  $("viz-y").addEventListener("change", () => {
+    state.vizY = $("viz-y").value;
+    drawChart();
+  });
   $("calibrate").addEventListener("click", calibrate);
   $("save").addEventListener("click", save);
   $("datafile").addEventListener("change", async (event) => {

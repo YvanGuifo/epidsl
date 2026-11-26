@@ -533,3 +533,37 @@ def test_describe_network_attribute_has_line() -> None:
 def test_describe_network_model_no_attributes_has_empty_list() -> None:
     m = described(NETWORK, "SIR")
     assert m["attributes"] == []
+
+
+# --- D50 — types de visualisation -----------------------------------------------
+
+_SIR_ODE_SIMPLE = """\
+model SIR {
+    semantics: [ODE]
+    compartment S = 990, I = 10, R = 0
+    parameter beta = 0.3 [1/day]
+    rate gamma = 0.1 [1/day]
+    flow S -> I : beta * S * I / N
+    flow I -> R : gamma * I
+}
+"""
+
+
+def test_run_result_sufficient_for_phase_portrait() -> None:
+    """portrait de phase : ≥2 séries, chacune de même longueur que t."""
+    result = api.run({"source": _SIR_ODE_SIMPLE, "model": "SIR", "method": "ode", "t_end": 100})
+    assert result["ok"]
+    assert len(result["series"]) >= 2
+    for s in result["series"]:
+        assert len(s["mean"]) == len(result["t"])
+
+
+def test_run_result_sufficient_for_distribution() -> None:
+    """distribution finale : séries non vides avec valeur finale finie."""
+    import math
+
+    result = api.run({"source": _SIR_ODE_SIMPLE, "model": "SIR", "method": "ode", "t_end": 100})
+    assert result["ok"]
+    for s in result["series"]:
+        assert len(s["mean"]) > 0
+        assert math.isfinite(s["mean"][-1])

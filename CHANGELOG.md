@@ -8,6 +8,13 @@ All notable changes to EpiDSL are recorded here. The format follows
 
 ### Added
 
+- **Types de visualisation dans epidsl studio (D50).** Le panneau Simulation expose
+  trois modes de visualisation sélectionnables via des boutons : **Trajectoires**
+  (séries temporelles, défaut), **Phase portrait** (courbe paramétrique X vs Y avec
+  sélecteurs de séries) et **Distribution** (histogramme de l'état final avec barres
+  d'incertitude pour les simulations stochastiques). Changement purement côté client :
+  aucune modification de l'API. 2 tests de contrat ajoutés dans `tests/test_studio.py`.
+
 - **Paramètres éditables dans epidsl studio (D49).** Le panneau Simulation affiche
   désormais tous les `rate` et `parameter` du modèle actif sous forme de champs
   numériques éditables. Modifier une valeur surcharge le paramètre pour la prochaine
