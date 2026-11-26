@@ -6,6 +6,8 @@ All notable changes to EpiDSL are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-26
+
 ### Added
 
 - **Types de visualisation dans epidsl studio (D50).** Le panneau Simulation expose
